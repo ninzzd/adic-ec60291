@@ -43,11 +43,9 @@ $$
 $$
 
 and,
-
 $$
 \#HAs = (N_A-1) + 0 \cdot (N_B-2) + 1
 $$
-
 $$
 = N_A
 $$
@@ -59,19 +57,70 @@ The Braun's multiplier array has a deterministic arrangement of FAs and HAs, as 
 
 ## Critical Path
 
+Firstly, assumptions regarding gate-level delays and input-to-output delays of HAs/FAs must be clarified. Let an inverter/NOT gate contribute to negligible propagation delay. Let a 2-input AND gate and a 2-input OR gate have a propagation delay of $\tau$:
+$$
+t_{AND2} = t_{OR2} = \tau
+$$
+Thus, all partial products are generated in parallel by $N_AN_B$ 2-input AND gates, which takes a delay of $\tau$. A HA is constructed using a 2-input XOR gate and a 2-input AND gate. A 2-input XOR gate is assumed to be constructed from an AND-OR gate stage:
+$$
+s = a \oplus b = a\overline{b} + \overline{a}b \quad \implies \quad t_s = 2\tau
+$$
+$$
+c_{out} = ab \quad \implies \quad t_{c_{out}} = \tau
+$$
 
+An FA is constructed using a 3-input XOR gate and a 3-input AND-OR stage. The following structure is assumed for symmetrical input-to-output delays for all three operands. The 3-input XOR can be constructed from an AND-OR stage with parallel 3-input AND gates, reduced by a 4-input OR gate.
+$$
+s = a \oplus b \oplus c_{in} = \overline{a}\overline{b}c_{in} + \overline{a}b\overline{c_{in}} + a\overline{b}\overline{c_{in}} + abc_{in} \quad \implies \quad t_s = 4\tau
+$$
+$$
+c_{out} = ab + ac_{in} + bc_{in} \quad \implies \quad t_{c_{out}} = 3\tau
+$$
+To simplify notations, $c_{out}$ has been represented as $c$ in subsequent delay expressions. Thus, to summarize:
+$$
+t_{HA,s} = 2\tau \;,\; t_{HA,c} = \tau \;,\; t_{FA,s} = 4\tau \;,\; t_{FA,c} = 3\tau
+$$
+$$
+\therefore t_{HA,c} < t_{HA,s} < t_{FA,c} < t_{FA,s}
+$$
+Therefore, finding the critical path becomes an equivalent optimization problem that maximizes the number of FAs and the number of s-output bits on the path. From this rule, the critical path can be easily visualized for the 4-bit X 4-bit unsigned multiplier, as shown below:
+![[umul4-braun-cp.jpeg]]
+*(Fig (4) : Critical Path of the 4-bit X 4-bit Braun's Multiplier)*
+The cyan path represents the critical path. The critical path was found by performing a forward pass on the block-level graph and by remembering the input with the maximum delay at each adder/node. The critical path is then traced back from the output pin with maximum delay, following the maximum input delay paths, highlighted by yellow highlights on the input pins. 
+
+The modularity of the Braun's array multiplier lets us generalize the critical path for arbitrary input widths. The following analysis relies on intuition rather than rigorous proofs. The carries are chained throughout the last row, and the final adder's s-output contributes to the last delay on the critical path. Hence the entire last row must be included. In the intermediate rows, it can be observed that the boundary full adders to the leftmost part of the row, inherently have lesser input delay. Although FA(1,2) has an output delay of $6\tau$, matching the c-output of FA(1,1), the upstream delay is lower ($2\tau$ from c-output of HA(0,2) as opposed to $3\tau$ from s-output of HA(0,2)). Hence, the path enters the intermediate rows no further left than the penultimate adder, FA(1, $N_A - 3$). Across the $N_B - 2$ intermediate rows, each adder passes the path down either through its c-output (to the same column) or through its s-output (one column to the right). Since $t_{FA,s} > t_{FA,c}$, the path should take as many s-outputs as possible. The path must leave the last intermediate row at the rightmost end, into HA($N_B - 1$, 0), so the number of s-outputs $n_s$ equals the number of columns it shifts right. It is limited both by the number of intermediate rows and by the starting column:
+$$
+n_s = \min(N_B - 2,\; N_A - 3)
+$$
+The remaining $N_B - 2 - n_s$ intermediate rows contribute c-outputs. The last step is trivial, the first row has HAs, each contributing the same delay.
+
+Therefore,
+$$
+t_{max} = t_{FA,s} + (N_A - 3)t_{FA,c} + t_{HA,c} + n_s \cdot t_{FA,s} + (N_B - 2 - n_s)t_{FA,c} + t_{HA,s} + t_{AND}
+$$
+$$
+= \boxed{(n_s + 1)t_{FA,s} + (N_A + N_B - 5 - n_s)t_{FA,c} + t_{HA,s} + t_{HA,c} + t_{AND}}
+$$
+According to the gate-level delay assumptions:
+$$
+t_{max} = 4(n_s + 1)\tau + 3(N_A + N_B - 5 - n_s)\tau + 2\tau + \tau + \tau = \left(3(N_A + N_B) + n_s - 7\right)\tau
+$$
+For $N_A = N_B = 4$:
+$$
+t_{max} = 18\tau
+$$
 ## RTL
 
 The Verilog implementation is in `rtl/int-mul/braun.v`, parameterised by `Na` and `Nb`. Partial products are stored as an array of vectors indexed by adder row, `pp[i][j] = a[j] & b[i]`, so `pp[i]` is the $i^{th}$ row of Fig (1). The adder grid has `Nb` rows ($i = 0 \ldots N_B-1$) and `Na-1` columns ($j = 0 \ldots N_A-2$), with global ID $i \cdot (N_A-1) + j$ as in Fig (3). Each adder at $(i, j)$ drives `s[i][j]` and `c[i][j]`.
 
-| Row $i$ | Column $j$ | Cell | `a` | `b` | `cin` |
-|---|---|---|---|---|---|
-| $0$ | $0 \ldots N_A-2$ | HA | `pp[0][j+1]` | `pp[1][j]` | — |
-| $1 \ldots N_B-2$ | $0 \ldots N_A-3$ | FA | `pp[i+1][j]` | `s[i-1][j+1]` | `c[i-1][j]` |
-| $1 \ldots N_B-2$ | $N_A-2$ | FA | `pp[i+1][j]` | `pp[i][j+1]` | `c[i-1][j]` |
-| $N_B-1$ | $0$ | HA | `c[i-1][j]` | `s[i-1][j+1]` | — |
-| $N_B-1$ | $1 \ldots N_A-3$ | FA | `c[i-1][j]` | `s[i-1][j+1]` | `c[i][j-1]` |
-| $N_B-1$ | $N_A-2$ | FA | `pp[i][j+1]` | `c[i-1][j]` | `c[i][j-1]` |
+| Row $i$          | Column $j$       | Cell | `a`          | `b`           | `cin`       |
+| ---------------- | ---------------- | ---- | ------------ | ------------- | ----------- |
+| $0$              | $0 \ldots N_A-2$ | HA   | `pp[0][j+1]` | `pp[1][j]`    | `---`       |
+| $1 \ldots N_B-2$ | $0 \ldots N_A-3$ | FA   | `pp[i+1][j]` | `s[i-1][j+1]` | `c[i-1][j]` |
+| $1 \ldots N_B-2$ | $N_A-2$          | FA   | `pp[i+1][j]` | `pp[i][j+1]`  | `c[i-1][j]` |
+| $N_B-1$          | $0$              | HA   | `c[i-1][j]`  | `s[i-1][j+1]` | `---`       |
+| $N_B-1$          | $1 \ldots N_A-3$ | FA   | `c[i-1][j]`  | `s[i-1][j+1]` | `c[i][j-1]` |
+| $N_B-1$          | $N_A-2$          | FA   | `pp[i][j+1]` | `c[i-1][j]`   | `c[i][j-1]` |
 
 The leftmost column ($j = N_A-2$) takes the leftover MSB `pp[i][Na-1]` in place of a sum bit, since there is no adder to its left in the previous row.
 
@@ -86,7 +135,7 @@ The product bits are taken from the right edge and the bottom row of the grid:
 
 ## Validation
 
-The testbench `tb/int-mul/braun_tb.v` validates the multiplier exhaustively: it applies all $2^{N_A+N_B}$ input combinations of `a` and `b` and compares `p` against the behavioural product `a * b`. The comparison uses `!==`, so X or Z outputs (e.g. from an unconnected wire) also count as errors. For each vector it prints `a b p_exp p_out err err_cnt`, followed by a final PASS/FAIL line. The 4-bit X 4-bit configuration passes all 256 vectors.
+The testbench `tb/int-mul/braun_tb.v` validates the multiplier exhaustively: it applies all $2^{N_A+N_B}$ input combinations of `a` and `b` and compares `p` against the behavioural product `a * b`. The comparison uses `!==`, so X or Z outputs (e.g. from an unconnected wire) also count as errors. For each vector it prints `a b p_exp p_out err err_cnt`, followed by a final PASS/FAIL line. The 4-bit X 4-bit configuration passes all 256 vectors. The 3-bit X 3-bit, 3-bit X 6-bit, 6-bit X 3-bit, 5-bit X 4-bit, 4-bit X 7-bit and 8-bit X 8-bit configurations also pass exhaustively.
 
 Run from the repository root:
 ```bash

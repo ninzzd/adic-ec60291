@@ -26,9 +26,9 @@ module braun #(
 
     generate // 2D adder generation with deterministic connections 
         for(i = 0;i < Nb;i = i+1)
-        begin
+        begin: adder_row_gen
             for(j = 0;j < Na-1;j = j+1)
-            begin
+            begin: adder_col_gen
                 if(i == 0)
                 begin
                     ha ha_u(
@@ -101,7 +101,7 @@ module braun #(
 
     generate
         for(i = 1;i < Na + Nb-1;i = i+1)
-        begin
+        begin: output_select_gen
             if(i < Nb)
                 assign p[i] = s[i-1][0];
             else
